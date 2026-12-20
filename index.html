@@ -37,7 +37,8 @@
     </div>
     <div class="row">
       <label><input type="checkbox" id="spring" checked> spring back</label>
-      <button id="test">Test note</button>
+      <button id="test" style="touch-action:none">Hold note</button>
+      <button id="sx">Enable bend (SysEx)</button>
       <label>Range <span id="rv">2</span> st <input type="range" id="range" min="1" max="12" value="2"></label>
     </div>
     <div class="row">
@@ -107,9 +108,25 @@ function setRange(n){
     [[101,0],[100,0],[6,n],[38,0],[101,127],[100,127]].forEach(([cc,v])=>send([0xB0|c,cc,v]));
   });
 }
-$('test').onclick=()=>{
-  channels().forEach(c=>send([0x90|c,60,90]));
-  setTimeout(()=>channels().forEach(c=>send([0x80|c,60,0])),500);
+// Hold a note (middle C) with one finger, bend with another.
+let noteHeld=false;
+const noteOn=()=>{ if(noteHeld) return; noteHeld=true; channels().forEach(c=>send([0x90|c,60,90])); };
+const noteOff=()=>{ if(!noteHeld) return; noteHeld=false; channels().forEach(c=>send([0x80|c,60,0])); };
+$('test').addEventListener('pointerdown',e=>{ e.preventDefault(); $('test').setPointerCapture(e.pointerId); noteOn(); });
+$('test').addEventListener('pointerup',noteOff);
+$('test').addEventListener('pointercancel',noteOff);
+$('test').addEventListener('contextmenu',e=>e.preventDefault());
+
+// Roland GS "Rx. PITCH BEND = ON" for the part(s) of the selected channel(s).
+// F0 41 10 42 12 40 1x 03 01 <checksum> F7   (x = block: part1-9 -> 1-9, part10 -> 0, part11-16 -> A-F)
+$('sx').onclick=()=>{
+  if(!sysexOK){ $('status').textContent='SysEx not allowed – reload the page and accept the permission'; return; }
+  channels().forEach(c=>{
+    const part=c+1, x= part===10?0 : part<10?part : part-1;
+    const addr=[0x40,0x10|x,0x03], data=[0x01];
+    const sum=[...addr,...data].reduce((a,b)=>a+b,0);
+    send([0xF0,0x41,0x10,0x42,0x12,...addr,...data,(128-sum%128)%128,0xF7]);
+  });
 };
 
 // ---------- wheel ----------
@@ -159,7 +176,10 @@ function refresh(){
 }
 $('out').onchange=pick; $('in').onchange=pick;
 
-navigator.requestMIDIAccess().then(a=>{ acc=a; acc.onstatechange=refresh; refresh(); })
+let sysexOK=true;
+navigator.requestMIDIAccess({sysex:true})
+  .catch(()=>{ sysexOK=false; return navigator.requestMIDIAccess(); })   // fall back without SysEx
+  .then(a=>{ acc=a; acc.onstatechange=refresh; refresh(); })
   .catch(err=>{ $('status').textContent='MIDI unavailable: '+err.message+' (needs Chrome + https)'; });
 addEventListener('resize',draw); draw();
 </script>
