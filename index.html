@@ -42,6 +42,9 @@
       <label>Range <span id="rv">2</span> st <input type="range" id="range" min="1" max="12" value="2"></label>
     </div>
     <div class="row">
+      <label><input type="checkbox" id="relay"> <b>Play keys through app</b> (Local Off)</label>
+    </div>
+    <div class="row">
       <label><input type="checkbox" id="hideTx"> hide sent</label>
       <label><input type="checkbox" id="pause"> pause</label>
       <button id="clear">Clear</button>
@@ -156,8 +159,23 @@ $('range').oninput=e=>{ $('rv').textContent=e.target.value; draw(); };
 $('range').onchange=e=>setRange(+e.target.value);
 
 // ---------- ports ----------
+// Local Control (CC 122): 0 = keyboard disconnected from the sound engine, 127 = normal.
+function localControl(on){
+  const chs=new Set([0,...channels()]);
+  chs.forEach(c=>send([0xB0|c,122,on?127:0]));
+}
+$('relay').onchange=e=>{
+  localControl(!e.target.checked);
+  $('status').textContent= e.target.checked
+    ? 'Relay ON: piano keys go through this page. Keep it open!'
+    : 'Relay off: Local Control restored';
+};
+addEventListener('pagehide',()=>{ if($('relay').checked) localControl(true); });
+
 function onMsg(e){
   const d=e.data; log('rx',d);
+  // Relay: piano keyboard -> here -> back into the piano (so pitch bend can apply to keys you play)
+  if($('relay').checked && d[0]>=0x80 && d[0]<0xF0 && out) send(Array.from(d));
   // follow the channel of incoming notes (unless "All" is selected)
   if($('follow').checked && +chSel.value>=0 && (d[0]&0xF0)===0x90 && d[0]<0xF0){
     chSel.value=d[0]&0x0F;
